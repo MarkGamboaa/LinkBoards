@@ -452,3 +452,12 @@ dialog::backdrop {
   border-radius: 4px;
   background: #e8ecff;
 }
+
+/* Board-card link lists: a thin, arrow-less scrollbar that shows the list scrolls without the chunky Windows default. */
+.card-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--lb-hairline-strong) transparent;
+}
+.card-scroll:hover {
+  scrollbar-color: var(--lb-steel) transparent;
+}

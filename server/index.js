@@ -381,6 +381,27 @@ app.post('/api/boards/:id/links', async (request, reply) => {
   return reply.code(201).send(serializeLink(link));
 });
 
+// Adds many links at the end of a board in one request (bookmark import), so a big import isn't hundreds of calls.
+app.post('/api/boards/:id/links/bulk', async (request, reply) => {
+  const links = normalizeLinks(request.body?.links);
+  const linkProblem = linksError(links);
+  if (linkProblem) return reply.code(400).send({ error: linkProblem });
+  if (!links.length) return reply.code(400).send({ error: 'Send at least one link' });
+  if (links.some((link) => !link.title || !link.url)) return reply.code(400).send({ error: 'Each link needs a title and an http(s) URL' });
+  const board = await findEditableBoard(request.params.id, request.user.uid);
+  if (!board) return reply.code(404).send({ error: 'Board not found' });
+
+  const added = await prisma.$transaction(async (tx) => {
+    const { _count, _max } = await tx.link.aggregate({ where: { boardId: board.id }, _count: true, _max: { position: true } });
+    if (_count + links.length > MAX_LINKS_PER_BOARD) return null;
+    const start = (_max.position ?? -1) + 1;
+    await tx.link.createMany({ data: links.map((link, index) => ({ ...link, boardId: board.id, position: start + index })) });
+    return links.length;
+  });
+  if (added === null) return reply.code(400).send({ error: `A board can have at most ${MAX_LINKS_PER_BOARD} links` });
+  return reply.code(201).send({ added });
+});
+
 app.patch('/api/boards/:id/links/:linkId', async (request, reply) => {
   if (!isPlainObject(request.body)) return reply.code(400).send({ error: 'Send the changes as a JSON object' });
   const board = await findEditableBoard(request.params.id, request.user.uid);

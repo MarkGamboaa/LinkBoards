@@ -5,6 +5,8 @@ import LoadingSpinner from "./components/LoadingSpinner.jsx";
 import Modal from "./components/Modal.jsx";
 import { readShowDomains, cacheShowDomains } from "./utils/linkPreview";
 import { readTheme, setTheme } from "./utils/theme";
+import { buildBackupJson, buildBookmarksHtml, downloadFile, parseBookmarksHtml } from "./utils/bookmarks";
+import ImportBookmarksDialog from "./components/ImportBookmarksDialog.jsx";
 
 import { auth } from "./firebase";
 export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
@@ -34,6 +36,49 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
   const fileInputRef = useRef(null);
   const [showDomains, setShowDomains] = useState(readShowDomains);
   const [theme, setThemeChoice] = useState(readTheme);
+  const bookmarksInputRef = useRef(null);
+  const [dataBusy, setDataBusy] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState('html');
+  const [bookmarkImport, setBookmarkImport] = useState(null); // { folders, boards } while the preview is open
+
+  const loadAllBoards = async () => {
+    const response = await apiFetch('/api/boards');
+    if (!response.ok) throw new Error('Could not load your boards. Please try again.');
+    return response.json();
+  };
+
+  const handleBookmarksFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // choosing the same file again should still trigger an import
+    if (!file) return;
+    setDataBusy(true);
+    try {
+      const folders = parseBookmarksHtml(await file.text());
+      if (!folders.length) throw new Error('No bookmarks found in this file. Export them from your browser’s bookmark manager and try again.');
+      setBookmarkImport({ folders, boards: await loadAllBoards() });
+    } catch (error) {
+      window.showToast?.(error.message, 'error');
+    } finally {
+      setDataBusy(false);
+    }
+  };
+
+  const handleExport = async (format) => {
+    setDataBusy(true);
+    try {
+      const boards = await loadAllBoards();
+      const date = new Date().toISOString().slice(0, 10);
+      if (format === 'html') downloadFile(`linkboards-bookmarks-${date}.html`, buildBookmarksHtml(boards), 'text/html');
+      else downloadFile(`linkboards-backup-${date}.json`, buildBackupJson(boards), 'application/json');
+      return true;
+    } catch (error) {
+      window.showToast?.(error.message, 'error');
+      return false;
+    } finally {
+      setDataBusy(false);
+    }
+  };
 
   const changeShowDomains = async (next) => {
     setShowDomains(next);
@@ -476,6 +521,30 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
               </fieldset>
             </section>
 
+            {/* Your data: bookmark import and export, all done in the browser. */}
+            <section className="sheet" aria-labelledby="data-title">
+              <h2 id="data-title" className="px-6 pb-3 pt-5 text-xl font-extrabold tracking-[-0.01em]">Your data</h2>
+              <div className="flex flex-col gap-3 border-t border-hairline px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-semibold text-base-content">Import bookmarks</p>
+                  <p className="text-sm text-steel">Add boards from your browser’s bookmarks.</p>
+                </div>
+                <input ref={bookmarksInputRef} type="file" accept=".html,.htm,text/html" className="hidden" onChange={handleBookmarksFile} />
+                <button type="button" className="btn btn-sm shrink-0 border-hairline-strong bg-card font-semibold text-primary hover:border-primary hover:bg-surface" onClick={() => bookmarksInputRef.current?.click()} disabled={dataBusy}>
+                  Import bookmarks
+                </button>
+              </div>
+              <div className="flex flex-col gap-3 border-t border-hairline px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-semibold text-base-content">Export</p>
+                  <p className="text-sm text-steel">Download a copy of your boards.</p>
+                </div>
+                <button type="button" className="btn btn-sm shrink-0 border-hairline-strong bg-card font-semibold text-primary hover:border-primary hover:bg-surface" onClick={() => setExportOpen(true)} disabled={dataBusy}>
+                  Export
+                </button>
+              </div>
+            </section>
+
             {/* Security */}
             <section className="sheet" aria-labelledby="security-title">
               <h2 id="security-title" className="px-6 pb-3 pt-5 text-xl font-extrabold tracking-[-0.01em]">Security</h2>
@@ -512,6 +581,37 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
       </div>
 
       {/* Change Password Modal */}
+      {exportOpen && (
+        <Modal onClose={() => setExportOpen(false)} dismissible={!dataBusy} labelledBy="export-title">
+          <form className="flex flex-col gap-4" onSubmit={async (event) => { event.preventDefault(); if (await handleExport(exportFormat)) setExportOpen(false); }}>
+            <h1 id="export-title" className="text-lg font-bold">Export your boards</h1>
+            <fieldset className="flex flex-col gap-2">
+              <legend className="sr-only">Format</legend>
+              {[
+                { value: 'html', label: 'Bookmarks file (.html)', hint: 'Opens in any browser. Links and folders.' },
+                { value: 'json', label: 'Full backup (.json)', hint: 'Everything: tags, notes, public or private.' },
+              ].map((option) => (
+                <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 ${exportFormat === option.value ? 'border-primary bg-surface' : 'border-hairline hover:bg-surface'}`}>
+                  <input type="radio" name="export-format" className="radio radio-sm radio-primary mt-0.5" value={option.value} checked={exportFormat === option.value} onChange={() => setExportFormat(option.value)} />
+                  <span>
+                    <span className="block font-semibold text-base-content">{option.label}</span>
+                    <span className="block text-sm text-steel">{option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className="btn btn-ghost" onClick={() => setExportOpen(false)} disabled={dataBusy}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={dataBusy}>{dataBusy ? 'Preparing…' : 'Download'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {bookmarkImport && (
+        <ImportBookmarksDialog folders={bookmarkImport.folders} boards={bookmarkImport.boards} onClose={() => setBookmarkImport(null)} />
+      )}
+
       {changePasswordModal && (
         <Modal onClose={handleCancelChangePassword} dismissible={!changingPassword} labelledBy="change-password-title">
           <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); handleSubmitChangePassword(); }}>

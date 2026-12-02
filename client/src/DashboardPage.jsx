@@ -9,6 +9,7 @@ import { cacheShowDomains } from "./utils/linkPreview";
 import { readCachedBoards, writeCachedBoards } from "./utils/boardsCache";
 import { BOARD_TEMPLATES } from "./data/boardTemplates";
 import { fetchLinkPreview, getSiteName, normalizeUrl } from "./utils/linkPreview";
+import { suggestBoard } from "./utils/categories";
 import { matchBoard } from "./utils/search";
 
 const UNDO_DELAY_MS = 6000;
@@ -284,6 +285,10 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     titleTouched.current = true; // keep the title they already chose
   };
 
+  // New links only: if the site is a known type and another of the user's boards is that type, offer to switch.
+  const suggestedFor = addLinkModal.open && addLinkModal.linkIdx === null ? normalizeUrl(newLinkUrl) : null;
+  const suggestion = suggestedFor ? suggestBoard(suggestedFor, boards) : null;
+  const boardSuggestion = suggestion?.board && suggestion.board !== boards[addLinkModal.boardIdx] ? suggestion : null;
   const editingLinkUrl = addLinkModal.linkIdx === null ? null : boards[addLinkModal.boardIdx]?.links?.[addLinkModal.linkIdx]?.url ?? null;
 
   // Quick add: a pasted or typed URL is looked up after a short pause, and fills the title unless the user wrote one.
@@ -713,6 +718,12 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
           {/* Boards List */}
           {/* Fixed at the full 4-column width so the heading and New board button stay at the edges; few boards sit left. */}
           {showPlaceholders && <p role="status" className="sr-only">Loading your boards…</p>}
+          {!loading && boards.length === 0 && (
+            <p className="py-12 text-center text-slate">
+              No boards yet. Create one with New board, or{' '}
+              <button type="button" className="font-semibold text-link underline-offset-2 hover:underline" onClick={onProfile}>import your browser bookmarks</button>.
+            </p>
+          )}
           <Masonry breakpointCols={masonryColumns(4)}className="board-grid mb-4" columnClassName="board-grid-column">
             {showPlaceholders && [4, 3, 5, 2].map((rows, index) => (
               <div key={`placeholder-${index}`} aria-hidden="true" className="sheet animate-pulse">
@@ -1011,7 +1022,9 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
               className="flex flex-col gap-4"
               onSubmit={(event) => { event.preventDefault(); handleConfirmAddLink(); }}
             >
-              <h1 id="link-form-title" className="text-lg font-bold">{addLinkModal.linkIdx === null ? 'Add a link' : 'Edit link'}</h1>
+              <h1 id="link-form-title" className="text-lg font-bold">
+                {addLinkModal.linkIdx === null ? <>Add a link to <span className="text-primary">{boards[addLinkModal.boardIdx]?.title}</span></> : 'Edit link'}
+              </h1>
               <div>
                 <label htmlFor="link-url" className="text-sm font-medium">URL</label>
                 <input
@@ -1045,6 +1058,18 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
                     </>
                   ) : 'No page details found. You can still save the link.')}
                 </p>
+                {boardSuggestion && (
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 rounded-lg bg-surface px-3 py-2 text-sm text-slate">
+                    Looks like this belongs in {boardSuggestion.title}.
+                    <button
+                      type="button"
+                      className="font-semibold text-link hover:underline"
+                      onClick={() => setAddLinkModal((current) => ({ ...current, boardIdx: boards.indexOf(boardSuggestion.board) }))}
+                    >
+                      Add to {boardSuggestion.title} instead
+                    </button>
+                  </p>
+                )}
               </div>
               <div>
                 <label htmlFor="link-title" className="flex items-baseline justify-between gap-2 text-sm font-medium">

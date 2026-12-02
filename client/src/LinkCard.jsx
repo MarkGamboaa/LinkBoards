@@ -2,7 +2,6 @@ import { useState } from "react";
 import { getDomain, getFaviconUrl, getOwnFaviconUrl, getVideoEmbed, getYouTubeThumbnail, readShowDomains } from "./utils/linkPreview";
 import { matchBoard } from "./utils/search";
 
-const COMPACT_LIMIT = 5;
 const VIEW_KEY = "linkboard:link-view";
 
 const readView = () => {
@@ -148,9 +147,9 @@ export default function LinkCard({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isFiltering = Boolean(normalizedQuery);
   const visibleLinks = matchBoard({ title: category, links: Array.isArray(links) ? links : [] }, normalizedQuery) || [];
-  // Compact board cards show a preview of the board; the full list lives in the board view.
-  const shownLinks = !expanded && onOpen ? visibleLinks.slice(0, COMPACT_LIMIT) : visibleLinks;
-  const hiddenCount = visibleLinks.length - shownLinks.length;
+  // Compact board cards list every link in a box about 5½ rows tall that scrolls, so any link is one click away;
+  // the half-visible last row hints there is more.
+  const scrollsInCard = !expanded && Boolean(onOpen);
   const canDrag = !isReadOnly && !isFiltering && Boolean(onReorderLinks);
 
   const changeView = (next) => {
@@ -333,14 +332,11 @@ export default function LinkCard({
           <span className="sr-only">{links.length} {links.length === 1 ? "link" : "links"}</span>
         </div>
       )}
-      {shownLinks.length > 0 && <ul className="flex flex-col">{shownLinks.map(compactRow)}</ul>}
+      {visibleLinks.length > 0 && (
+        <ul className={`flex flex-col ${scrollsInCard ? "card-scroll max-h-[13.5rem] overflow-y-auto overscroll-contain" : ""}`}>{visibleLinks.map(compactRow)}</ul>
+      )}
       {isFiltering && visibleLinks.length === 0 && <p className="border-t border-hairline px-5 py-3 text-sm text-steel">No matching links in this board.</p>}
       {!isFiltering && visibleLinks.length === 0 && !isReadOnly && <p className="border-t border-hairline px-5 py-3 text-sm text-steel">No links yet.</p>}
-      {hiddenCount > 0 && (
-        <button type="button" onClick={onOpen} className={`${footerRow} font-semibold text-link`}>
-          View all {visibleLinks.length} links
-        </button>
-      )}
       {!isReadOnly && onAddLink && (
         <button type="button" onClick={onAddLink} disabled={isAddingLink} className={`${footerRow} font-bold text-primary disabled:opacity-60`}>
           <span aria-hidden="true">+</span> {isAddingLink ? "Adding…" : "Add link"}
