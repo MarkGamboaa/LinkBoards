@@ -3,10 +3,10 @@ import BrandLogo from "./BrandLogo";
 import Masonry from "react-masonry-css";
 import { boardAreaWidth, masonryColumns } from "./utils/masonry";
 import LinkCard, { Favicon } from "./LinkCard";
-import LoadingSpinner from "./components/LoadingSpinner.jsx";
 import Modal from "./components/Modal.jsx";
 import { apiFetch, getUserProfile } from "./firebase";
 import { cacheShowDomains } from "./utils/linkPreview";
+import { readCachedBoards, writeCachedBoards } from "./utils/boardsCache";
 import { BOARD_TEMPLATES } from "./data/boardTemplates";
 import { fetchLinkPreview, getSiteName, normalizeUrl } from "./utils/linkPreview";
 import { matchBoard } from "./utils/search";
@@ -19,10 +19,13 @@ const withOwnBoard = (boards, board) => {
   return [...boards.slice(0, at), board, ...boards.slice(at)];
 };
 
-export default function DashboardPage({ user: initialUser, onProfile, onPublic, pendingBoardCopyId = null, onPendingBoardCopyHandled }) {
+export default function DashboardPage({ user: initialUser, boardsRequest = null, onProfile, onPublic, pendingBoardCopyId = null, onPendingBoardCopyHandled }) {
   const [userProfile, setUserProfile] = useState(null);
   const [userProfileLoading, setUserProfileLoading] = useState(true);
-  const [boards, setBoards] = useState([]);
+  const [cachedBoards] = useState(() => readCachedBoards(initialUser?.uid));
+  const [boards, setBoards] = useState(() => cachedBoards || []);
+  // Started by the app as soon as sign-in resolved, in parallel with this page's code download; used once.
+  const startedBoardsRequest = useRef(boardsRequest);
   const [modalOpen, setModalOpen] = useState(false);
   const [newBoardTitle, setNewBoardTitle] = useState("");
   const [newBoardTemplateId, setNewBoardTemplateId] = useState('blank');
@@ -94,6 +97,12 @@ export default function DashboardPage({ user: initialUser, onProfile, onPublic, 
     return () => { cancelled = true; };
   }, [initialUser?.uid]);
 
+  // shortcut: an edit made in the second before fresh boards arrive can be briefly replaced by the server copy
+  // (the server still has the edit; it shows again on the next load). Fine for a one-second window.
+  useEffect(() => {
+    if (!loading && initialUser?.uid) writeCachedBoards(initialUser.uid, boards);
+  }, [boards, loading, initialUser?.uid]);
+
   useEffect(() => {
     if (!pendingBoardCopyId || loading || handledBoardCopies.current.has(pendingBoardCopyId)) return;
     handledBoardCopies.current.add(pendingBoardCopyId);
@@ -121,8 +130,10 @@ export default function DashboardPage({ user: initialUser, onProfile, onPublic, 
 
   const fetchBoards = async () => {
     try {
-      const response = await apiFetch('/api/boards');
-      
+      const request = startedBoardsRequest.current || apiFetch('/api/boards');
+      startedBoardsRequest.current = null; // cleared before awaiting: a response body can only be read once
+      const response = await request;
+
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -612,9 +623,8 @@ export default function DashboardPage({ user: initialUser, onProfile, onPublic, 
   const selectedBoardIndex = selectedBoard ? boards.findIndex((board) => board._id === selectedBoard._id) : -1;
   const selectedBoardTemplate = BOARD_TEMPLATES.find((item) => item.id === newBoardTemplateId) || BOARD_TEMPLATES[0];
 
-  if (loading) {
-    return <LoadingSpinner fullScreen text="Loading your boards…" />;
-  }
+  // First visit on this device (nothing cached): the real page with placeholder boards instead of a full-screen spinner.
+  const showPlaceholders = loading && !cachedBoards;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -702,7 +712,22 @@ export default function DashboardPage({ user: initialUser, onProfile, onPublic, 
           </p>
           {/* Boards List */}
           {/* Fixed at the full 4-column width so the heading and New board button stay at the edges; few boards sit left. */}
+          {showPlaceholders && <p role="status" className="sr-only">Loading your boards…</p>}
           <Masonry breakpointCols={masonryColumns(4)}className="board-grid mb-4" columnClassName="board-grid-column">
+            {showPlaceholders && [4, 3, 5, 2].map((rows, index) => (
+              <div key={`placeholder-${index}`} aria-hidden="true" className="sheet animate-pulse">
+                <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
+                  <div className="h-6 w-32 rounded bg-base-300" />
+                  <div className="h-5 w-14 rounded-full bg-base-300" />
+                </div>
+                {Array.from({ length: rows }, (_, row) => (
+                  <div key={row} className="flex items-center gap-3 border-b border-hairline px-5 py-3 last:border-b-0">
+                    <div className="h-4 w-4 rounded bg-base-300" />
+                    <div className="h-4 flex-1 rounded bg-base-300" style={{ maxWidth: `${55 + ((row * 17) % 35)}%` }} />
+                  </div>
+                ))}
+              </div>
+            ))}
             {visibleBoards.map(({ board, index: idx }) => (
               <div
                 key={board._id || idx}

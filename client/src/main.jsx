@@ -13,7 +13,8 @@ const BoardInvitePage = lazy(() => import('./BoardInvitePage.jsx'));
 import LoadingSpinner from './components/LoadingSpinner.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { auth } from './firebase';
+import { apiFetch, auth } from './firebase';
+import { clearCachedBoards } from './utils/boardsCache';
 
 const routeByPath = {
   '/': 'landing',
@@ -30,6 +31,9 @@ const getPageFromLocation = () => {
   if (inviteToken) return 'invite';
   return routeByPath[window.location.pathname.replace(/\/$/, '') || '/'] || 'landing';
 };
+
+// The dashboard's code downloads while Firebase is still checking the sign-in, not after.
+if (['landing', 'dashboard'].includes(getPageFromLocation())) import('./DashboardPage.jsx');
 
 const getPathForPage = (page, inviteToken = null) => {
   const paths = {
@@ -53,6 +57,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [pendingBoardCopyId, setPendingBoardCopyId] = useState(() => new URLSearchParams(window.location.search).get('copyBoard'));
   const [loading, setLoading] = useState(true);
+  const [boardsRequest, setBoardsRequest] = useState(null);
 
   const navigate = (nextPage, { replace = false } = {}) => {
     const currentDepth = window.history.state?.linkBoardRoute ? (window.history.state.routeDepth || 0) : 0;
@@ -91,11 +96,15 @@ function App() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (authUser) => {
+      const currentPage = getPageFromLocation();
+      const nextPage = authUser && (inviteToken ? 'invite' : ['landing', 'login', 'signup'].includes(currentPage) ? 'dashboard' : currentPage);
+      // Ask for boards now instead of after the dashboard's code has downloaded and mounted.
+      const request = nextPage === 'dashboard' ? apiFetch('/api/boards') : null;
+      request?.catch(() => {}); // the dashboard reports failures; this only silences the unhandled-rejection warning
+      setBoardsRequest(request);
       setUser(authUser);
       setLoading(false);
-      const currentPage = getPageFromLocation();
       if (authUser) {
-        const nextPage = inviteToken ? 'invite' : ['landing', 'login', 'signup'].includes(currentPage) ? 'dashboard' : currentPage;
         if (nextPage !== currentPage) navigate(nextPage, { replace: true });
       } else if (['dashboard', 'profile'].includes(currentPage)) {
         navigate('landing', { replace: true });
@@ -110,6 +119,7 @@ function App() {
 
   const handleLogout = async () => {
     try {
+      clearCachedBoards();
       await signOut(auth);
       setUser(null);
       navigate('landing', { replace: true });
@@ -126,6 +136,7 @@ function App() {
         onLogin={() => navigate('login')}
         onSignup={() => navigate('signup')}
         onSwitchAccount={async () => {
+          clearCachedBoards();
           await signOut(auth);
           setUser(null);
           navigate('invite', { replace: true });
@@ -143,6 +154,7 @@ function App() {
       <>
         <DashboardPage
           user={user}
+          boardsRequest={boardsRequest}
           onProfile={() => navigate('profile')}
           onPublic={() => navigate('public')}
           pendingBoardCopyId={pendingBoardCopyId}

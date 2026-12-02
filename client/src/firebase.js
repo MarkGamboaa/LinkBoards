@@ -1,8 +1,10 @@
 import { initializeApp } from 'firebase/app';
 import {
   deleteUser,
+  browserLocalPersistence,
   EmailAuthProvider,
-  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
   reauthenticateWithCredential,
   updatePassword,
   updateProfile,
@@ -21,7 +23,9 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+// initializeAuth instead of getAuth: the app signs in with email/password only, so the popup/redirect
+// sign-in code getAuth bundles is never needed. Same saved-session storage as before.
+export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
 
 export const apiFetch = async (endpoint, options = {}) => {
   const user = auth.currentUser;
