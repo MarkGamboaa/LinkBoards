@@ -3,6 +3,7 @@ import BrandLogo from "./BrandLogo";
 import { createUserWithEmailAndPassword, sendEmailVerification, updateProfile } from 'firebase/auth';
 import { auth, validatePassword, updateUserProfile } from './firebase';
 import LinkBoardLogo from "./assets/linkboard-mark.svg";
+import GoogleSignInButton from "./components/GoogleSignInButton.jsx";
 
 export default function SignupPage({ onBack, onLogin, continueWithBoardCopy = false }) {
   const [firstName, setFirstName] = useState("");
@@ -90,6 +91,7 @@ export default function SignupPage({ onBack, onLogin, continueWithBoardCopy = fa
               <h2 className="text-xl sm:text-2xl font-bold">Create an account</h2>
             </div>
             {continueWithBoardCopy && <p className="-mt-4 mb-4 text-sm text-slate">Create your account and we’ll add that public board to your private boards.</p>}
+            <div className="mb-4"><GoogleSignInButton onError={setError} /></div>
             <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
               <div>
                 <label className="mb-1 block text-sm" htmlFor="signup-nickname">Nickname</label>

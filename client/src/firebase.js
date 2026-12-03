@@ -2,10 +2,15 @@ import { initializeApp } from 'firebase/app';
 import {
   deleteUser,
   browserLocalPersistence,
+  browserPopupRedirectResolver,
   EmailAuthProvider,
+  getAdditionalUserInfo,
+  GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  signInWithPopup,
   updatePassword,
   updateProfile,
 } from 'firebase/auth';
@@ -14,7 +19,10 @@ import { getApiUrl } from './utils/api';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyCJzymCOnxVPDNAx0dH-j-PNnjbTb8Nq5k',
-  authDomain: 'linkboard-5af54.firebaseapp.com',
+  // On the live site, Google sign-in runs through linkboards.vercel.app (vercel.json proxies /__/auth to Firebase),
+  // so Google shows our address and browsers that block third-party cookies still work. Elsewhere (localhost,
+  // preview deploys) there is no proxy, so the Firebase address is used.
+  authDomain: window.location.host === 'linkboards.vercel.app' ? 'linkboards.vercel.app' : 'linkboard-5af54.firebaseapp.com',
   projectId: 'linkboard-5af54',
   storageBucket: 'linkboard-5af54.firebasestorage.app',
   messagingSenderId: '105782062441',
@@ -23,9 +31,41 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-// initializeAuth instead of getAuth: the app signs in with email/password only, so the popup/redirect
-// sign-in code getAuth bundles is never needed. Same saved-session storage as before.
-export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+// initializeAuth instead of getAuth: only the pieces the app uses (email/password plus the Google popup),
+// not getAuth's full bundle. Same saved-session storage as before.
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
+
+// Google-only accounts have no LinkBoards password: no "change password", and Google confirms deletion instead.
+export const hasPassword = (user = auth.currentUser) => Boolean(user?.providerData?.some((provider) => provider.providerId === 'password'));
+
+// Signs in (or signs up) with a Google popup. A first-time Google user gets a LinkBoards profile from their Google name.
+export const signInWithGoogle = async () => {
+  const result = await signInWithPopup(auth, new GoogleAuthProvider());
+  const existing = await getUserProfile();
+  if (!existing.success && existing.message === 'User profile not found') {
+    const google = getAdditionalUserInfo(result)?.profile || {};
+    const [first, ...rest] = (result.user.displayName || result.user.email?.split('@')[0] || 'LinkBoards user').trim().split(/\s+/);
+    const firstName = String(google.given_name || first).trim();
+    // shortcut: a Google account with a one-word name gets "-" as last name (the API requires one); editable in Profile.
+    const lastName = String(google.family_name || rest.join(' ') || '-').trim();
+    const nickname = firstName.length >= 2 ? firstName.slice(0, 24) : undefined;
+    const saved = await updateUserProfile(firstName, lastName, nickname);
+    if (!saved.success) console.error('Could not create the profile for this Google account:', saved.message);
+  }
+  return result.user;
+};
+
+// null means the person closed the popup themselves: say nothing.
+export const googleSignInError = (error) => {
+  if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(error?.code)) return null;
+  if (error?.code === 'auth/popup-blocked') return 'Your browser blocked the Google window. Allow pop-ups for this site and try again.';
+  if (error?.code === 'auth/account-exists-with-different-credential') return 'This email already has an account. Log in with your email and password.';
+  if (error?.code === 'auth/network-request-failed') return 'Could not connect. Check your connection and try again.';
+  return 'Could not sign in with Google. Please try again.';
+};
 
 export const apiFetch = async (endpoint, options = {}) => {
   const user = auth.currentUser;
@@ -131,8 +171,8 @@ export const deleteUserAccount = async (currentPassword) => {
   try {
     const user = auth.currentUser;
     if (!user) throw new Error('No user is currently signed in');
-    const credential = EmailAuthProvider.credential(user.email, currentPassword);
-    await reauthenticateWithCredential(user, credential);
+    if (hasPassword(user)) await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentPassword));
+    else await reauthenticateWithPopup(user, new GoogleAuthProvider());
 
     const profileResponse = await apiFetch('/api/profile', { method: 'DELETE' });
     if (!profileResponse.ok && profileResponse.status !== 404) throw new Error('Could not delete profile data');

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from './firebase';
 import LinkBoardLogo from "./assets/linkboard-mark.svg";
+import GoogleSignInButton from "./components/GoogleSignInButton.jsx";
 
 export default function LoginPage({ onBack, onSignup, onLogin, continueWithBoardCopy = false }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -66,6 +67,7 @@ export default function LoginPage({ onBack, onSignup, onLogin, continueWithBoard
           </div>
           <h2 className="text-2xl font-bold text-center mb-2">Log in</h2>
           {continueWithBoardCopy && <p className="mb-4 text-center text-sm text-slate">Log in and we’ll add that public board to your private boards.</p>}
+          <div className="mb-4 w-full"><GoogleSignInButton onError={setError} onSignedIn={(user) => onLogin?.(user)} /></div>
           <form className="w-full flex flex-col gap-4" onSubmit={handleSubmit}>
             <div>
               <label className="block text-sm mb-1" htmlFor="email">Your email</label>

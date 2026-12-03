@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import BrandLogo from "./BrandLogo";
-import { apiFetch, updateUserProfile, getUserProfile, uploadProfileImage, deleteProfileImage, changeUserPassword, validatePassword, deleteUserAccount } from "./firebase";
+import { apiFetch, hasPassword, updateUserProfile, getUserProfile, uploadProfileImage, deleteProfileImage, changeUserPassword, validatePassword, deleteUserAccount } from "./firebase";
 import LoadingSpinner from "./components/LoadingSpinner.jsx";
 import Modal from "./components/Modal.jsx";
 import { readShowDomains, cacheShowDomains } from "./utils/linkPreview";
@@ -36,6 +36,7 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
   const fileInputRef = useRef(null);
   const [showDomains, setShowDomains] = useState(readShowDomains);
   const [theme, setThemeChoice] = useState(readTheme);
+  const usesPassword = hasPassword(user);
   const bookmarksInputRef = useRef(null);
   const [dataBusy, setDataBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -362,8 +363,8 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
     // Clear previous errors
     setDeleteError('');
 
-    // Validate input
-    if (!deletePassword.trim()) {
+    // Validate input (Google accounts confirm in a Google popup instead)
+    if (usesPassword && !deletePassword.trim()) {
       setDeleteError('Please enter your password to confirm account deletion');
       return;
     }
@@ -551,11 +552,13 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
               <div className="flex flex-col gap-3 border-t border-hairline px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-semibold text-base-content">Password</p>
-                  <p className="text-sm text-steel">You’ll be signed out after changing it.</p>
+                  <p className="text-sm text-steel">{usesPassword ? 'You’ll be signed out after changing it.' : 'You sign in with Google, so there’s no LinkBoards password.'}</p>
                 </div>
-                <button type="button" className="btn btn-sm border-hairline-strong bg-card font-semibold text-primary hover:border-primary hover:bg-surface" onClick={handleChangePassword}>
-                  Change password
-                </button>
+                {usesPassword && (
+                  <button type="button" className="btn btn-sm border-hairline-strong bg-card font-semibold text-primary hover:border-primary hover:bg-surface" onClick={handleChangePassword}>
+                    Change password
+                  </button>
+                )}
               </div>
             </section>
 
@@ -820,7 +823,8 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
               </div>
             )}
 
-            <div>
+            {!usesPassword && <p className="text-sm text-slate">Google will ask you to confirm it’s you.</p>}
+            {usesPassword && <div>
               <label className="label" htmlFor="delete-account-password">
                 <span className="label-text text-sm sm:text-base">Enter your password to confirm</span>
               </label>
@@ -834,7 +838,7 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
                 className="input input-bordered w-full text-sm sm:text-base"
                 placeholder="Enter your password"
               />
-            </div>
+            </div>}
 
             <div className="flex flex-col sm:flex-row gap-2 justify-end">
               <button

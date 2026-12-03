@@ -1,10 +1,12 @@
 {
   "rewrites": [
+    { "source": "/__/auth/:path*", "destination": "https://linkboard-5af54.firebaseapp.com/__/auth/:path*" },
     { "source": "/signup", "destination": "/index.html" },
     { "source": "/login", "destination": "/index.html" },
     { "source": "/dashboard", "destination": "/index.html" },
     { "source": "/profile", "destination": "/index.html" },
     { "source": "/public", "destination": "/index.html" },
-    { "source": "/invite", "destination": "/index.html" }
+    { "source": "/invite", "destination": "/index.html" },
+    { "source": "/privacy", "destination": "/index.html" }
   ]
 }
