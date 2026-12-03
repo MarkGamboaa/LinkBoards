@@ -4,7 +4,8 @@ import Masonry from "react-masonry-css";
 import { boardAreaWidth, masonryColumns } from "./utils/masonry";
 import LinkCard, { Favicon } from "./LinkCard";
 import Modal from "./components/Modal.jsx";
-import { apiFetch, getUserProfile } from "./firebase";
+import { apiFetch, auth, createProfileFromGoogle, getUserProfile, hasPassword } from "./firebase";
+import NicknameDialog from "./components/NicknameDialog.jsx";
 import { cacheShowDomains } from "./utils/linkPreview";
 import { readCachedBoards, writeCachedBoards } from "./utils/boardsCache";
 import { BOARD_TEMPLATES } from "./data/boardTemplates";
@@ -68,6 +69,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   const [leaveBoardTarget, setLeaveBoardTarget] = useState(null);
   const [leaveBoardError, setLeaveBoardError] = useState('');
   const [leavingBoard, setLeavingBoard] = useState(false);
+  const [nicknameLater, setNicknameLater] = useState(false); // "Later" hides the nickname step until the next visit
   const handledBoardCopies = useRef(new Set());
 
   // Fetch user profile and boards. A new account's profile can still be saving
@@ -83,7 +85,15 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
             if (!cancelled) setUserProfile(result.data);
             return;
           }
-          if (result.message !== 'User profile not found' || attempt === 11) return;
+          if (result.message !== 'User profile not found') return;
+          if (attempt === 11) {
+            // A Google sign-in whose profile save failed (e.g. a dropped connection): create it now from the Google name.
+            if (auth.currentUser && !hasPassword(auth.currentUser) && (await createProfileFromGoogle(auth.currentUser)).success) {
+              const created = await getUserProfile();
+              if (created.success && !cancelled) setUserProfile(created.data);
+            }
+            return;
+          }
           await new Promise((resolve) => window.setTimeout(resolve, 250));
         }
       } catch (error) {
@@ -126,7 +136,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   // Show the nickname in the dashboard greeting without exposing a real name.
   const getUserNickname = () => {
     if (userProfileLoading) return '…';
-    return userProfile?.nickname || 'User';
+    return userProfile?.nickname || userProfile?.firstName || 'User'; // the greeting is private, so a first name is fine here
   };
 
   const fetchBoards = async () => {
@@ -1010,6 +1020,9 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
               </div>
             </form>
           </Modal>
+        )}
+        {userProfile && !userProfile.nickname?.trim() && !nicknameLater && (
+          <NicknameDialog profile={userProfile} onSaved={setUserProfile} onClose={() => setNicknameLater(true)} />
         )}
         {addLinkModal.open && (
           <Modal

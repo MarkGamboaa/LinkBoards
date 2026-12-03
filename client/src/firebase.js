@@ -41,26 +41,38 @@ export const auth = initializeAuth(app, {
 // Google-only accounts have no LinkBoards password: no "change password", and Google confirms deletion instead.
 export const hasPassword = (user = auth.currentUser) => Boolean(user?.providerData?.some((provider) => provider.providerId === 'password'));
 
+// Creates the LinkBoards profile for a Google account from its Google name. No nickname on purpose: the dashboard
+// asks the person to choose one, so their real first name never becomes public without them deciding it.
+export const createProfileFromGoogle = async (user, googleProfile = {}) => {
+  const [first, ...rest] = (user.displayName || user.email?.split('@')[0] || 'LinkBoards user').trim().split(/\s+/);
+  const firstName = String(googleProfile.given_name || first).trim();
+  // shortcut: a Google account with a one-word name gets "-" as last name (the API requires one); editable in Profile.
+  const lastName = String(googleProfile.family_name || rest.join(' ') || '-').trim();
+  return updateUserProfile(firstName, lastName);
+};
+
 // Signs in (or signs up) with a Google popup. A first-time Google user gets a LinkBoards profile from their Google name.
 export const signInWithGoogle = async () => {
+  if (isInAppBrowser()) throw Object.assign(new Error('In-app browser'), { code: 'linkboards/in-app-browser' });
   const result = await signInWithPopup(auth, new GoogleAuthProvider());
   const existing = await getUserProfile();
   if (!existing.success && existing.message === 'User profile not found') {
-    const google = getAdditionalUserInfo(result)?.profile || {};
-    const [first, ...rest] = (result.user.displayName || result.user.email?.split('@')[0] || 'LinkBoards user').trim().split(/\s+/);
-    const firstName = String(google.given_name || first).trim();
-    // shortcut: a Google account with a one-word name gets "-" as last name (the API requires one); editable in Profile.
-    const lastName = String(google.family_name || rest.join(' ') || '-').trim();
-    const nickname = firstName.length >= 2 ? firstName.slice(0, 24) : undefined;
-    const saved = await updateUserProfile(firstName, lastName, nickname);
+    // If this fails (e.g. the connection drops), the dashboard creates the profile on its next load.
+    const saved = await createProfileFromGoogle(result.user, getAdditionalUserInfo(result)?.profile || {});
     if (!saved.success) console.error('Could not create the profile for this Google account:', saved.message);
   }
   return result.user;
 };
 
+// Google refuses to sign in inside apps' built-in browsers (Instagram, Messenger, TikTok…), where shared links often open.
+export const isInAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|musical_ly|Bytedance|Snapchat|Twitter|; wv\)/i.test(navigator.userAgent);
+
 // null means the person closed the popup themselves: say nothing.
 export const googleSignInError = (error) => {
   if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(error?.code)) return null;
+  if (error?.code === 'linkboards/in-app-browser' || error?.code === 'auth/web-storage-unsupported') {
+    return 'Google sign-in doesn’t work inside this app’s browser. Open this page in Chrome or Safari (look for “Open in browser” in the ⋯ menu).';
+  }
   if (error?.code === 'auth/popup-blocked') return 'Your browser blocked the Google window. Allow pop-ups for this site and try again.';
   if (error?.code === 'auth/account-exists-with-different-credential') return 'This email already has an account. Log in with your email and password.';
   if (error?.code === 'auth/network-request-failed') return 'Could not connect. Check your connection and try again.';
@@ -185,6 +197,13 @@ export const deleteUserAccount = async (currentPassword) => {
       return { success: false, message: 'Current password is incorrect' };
     }
     if (error.code === 'auth/requires-recent-login') return { success: false, message: 'Please log in again to delete your account' };
+    if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(error.code)) {
+      return { success: false, message: 'Deletion cancelled. Nothing was deleted.' };
+    }
+    if (error.code === 'auth/user-mismatch') {
+      return { success: false, message: `That’s a different Google account. Choose ${auth.currentUser?.email || 'the account you signed in with'} to confirm.` };
+    }
+    if (error.code === 'auth/popup-blocked') return { success: false, message: 'Your browser blocked the Google window. Allow pop-ups for this site and try again.' };
     return { success: false, message: error.message };
   }
 };

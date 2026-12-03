@@ -22,7 +22,7 @@ export default function LoginPage({ onBack, onSignup, onLogin, continueWithBoard
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       if (onLogin) onLogin(userCredential.user);
     } catch {
-      setError("Invalid email or password");
+      setError("Invalid email or password. If you signed up with Google, use Continue with Google below.");
     } finally {
       setLoading(false);
     }
