@@ -88,10 +88,9 @@ export default function SignupPage({ onBack, onLogin, continueWithBoardCopy = fa
               <img src={LinkBoardLogo} alt="LinkBoards" width={64} height={64} className="w-full h-full object-contain" />
             </div>
             <div className="mb-6">
-              <h2 className="text-xl sm:text-2xl font-bold">Create an account</h2>
+              <h2 className="text-center text-xl sm:text-2xl font-bold">Create an account</h2>
             </div>
-            {continueWithBoardCopy && <p className="-mt-4 mb-4 text-sm text-slate">Create your account and we’ll add that public board to your private boards.</p>}
-            <div className="mb-4"><GoogleSignInButton onError={setError} /></div>
+            {continueWithBoardCopy && <p className="-mt-4 mb-4 text-center text-sm text-slate">Create your account and we’ll add that public board to your private boards.</p>}
             <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
               <div>
                 <label className="mb-1 block text-sm" htmlFor="signup-nickname">Nickname</label>
@@ -149,11 +148,13 @@ export default function SignupPage({ onBack, onLogin, continueWithBoardCopy = fa
                   "Create account"
                 )}
               </button>
-              <div className="-mt-2 text-center">
-                <button type="button" className="underline text-sm" onClick={onLogin}>log in instead</button>
-              </div>
+              <GoogleSignInButton onError={setError} />
               {error && <div className="text-error text-sm mt-2" role="alert">{error}</div>}
               {success && <div className="text-success text-sm mt-2" role="status">{success}</div>}
+              <p className="mt-2 text-center text-sm text-steel">
+                Already have an account?{' '}
+                <button type="button" className="underline text-primary" onClick={onLogin}>Log in</button>
+              </p>
             </form>
           </div>
         </div>

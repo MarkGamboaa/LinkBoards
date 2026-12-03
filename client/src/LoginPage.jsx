@@ -65,9 +65,8 @@ export default function LoginPage({ onBack, onSignup, onLogin, continueWithBoard
           <div className="w-16 h-16 mx-auto mb-4 flex items-center justify-center">
             <img src={LinkBoardLogo} alt="LinkBoards" width={64} height={64} className="w-full h-full object-contain" />
           </div>
-          <h2 className="text-2xl font-bold text-center mb-2">Log in</h2>
+          <h2 className="text-2xl font-bold text-center mb-6">Log in</h2>
           {continueWithBoardCopy && <p className="mb-4 text-center text-sm text-slate">Log in and we’ll add that public board to your private boards.</p>}
-          <div className="mb-4 w-full"><GoogleSignInButton onError={setError} onSignedIn={(user) => onLogin?.(user)} /></div>
           <form className="w-full flex flex-col gap-4" onSubmit={handleSubmit}>
             <div>
               <label className="block text-sm mb-1" htmlFor="email">Your email</label>
@@ -114,8 +113,9 @@ export default function LoginPage({ onBack, onSignup, onLogin, continueWithBoard
                 "Log In"
               )}
             </button>
+            <GoogleSignInButton onError={setError} onSignedIn={(user) => onLogin?.(user)} />
             {error && <div className="text-error text-sm mt-2" role="alert">{error}</div>}
-            <p className="text-center text-steel mt-4 text-sm">
+            <p className="text-center text-steel mt-2 text-sm">
               Don’t have an account?{' '}
               <button className="underline text-primary" type="button" onClick={onSignup}>Sign up</button>
             </p>

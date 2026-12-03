@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { googleSignInError, signInWithGoogle } from "../firebase";
 
-// "Continue with Google" plus an "or" divider, shared by the login and sign-up pages.
+// An "or" divider plus "Continue with Google", placed under the email form on the login and sign-up pages.
 // After sign-in the app's auth listener routes to the dashboard, so callers only need onError.
 export default function GoogleSignInButton({ onError, onSignedIn }) {
   const [busy, setBusy] = useState(false);
@@ -21,6 +21,9 @@ export default function GoogleSignInButton({ onError, onSignedIn }) {
 
   return (
     <div className="flex w-full flex-col gap-4">
+      <div className="flex items-center gap-3 text-sm text-steel" aria-hidden="true">
+        <span className="h-px flex-1 bg-hairline" />or<span className="h-px flex-1 bg-hairline" />
+      </div>
       <button type="button" className="btn w-full border-hairline-strong bg-card font-semibold text-base-content hover:border-steel hover:bg-surface" onClick={handleClick} disabled={busy}>
         <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5">
           <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
@@ -30,9 +33,6 @@ export default function GoogleSignInButton({ onError, onSignedIn }) {
         </svg>
         {busy ? "Opening Google…" : "Continue with Google"}
       </button>
-      <div className="flex items-center gap-3 text-sm text-steel" aria-hidden="true">
-        <span className="h-px flex-1 bg-hairline" />or<span className="h-px flex-1 bg-hairline" />
-      </div>
     </div>
   );
 }
