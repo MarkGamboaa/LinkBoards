@@ -9,6 +9,7 @@ import { buildBackupJson, buildBookmarksHtml, downloadFile, parseBookmarksHtml }
 import ImportBookmarksDialog from "./components/ImportBookmarksDialog.jsx";
 
 import { auth } from "./firebase";
+import { sendEmailVerification } from "firebase/auth";
 export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
   const [editMode, setEditMode] = useState(false);
   const [firstName, setFirstName] = useState('');
@@ -37,6 +38,32 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
   const [showDomains, setShowDomains] = useState(readShowDomains);
   const [theme, setThemeChoice] = useState(readTheme);
   const usesPassword = hasPassword(user);
+  // Verified email keeps the password if Google sign-in is linked later. Firebase only reports a new verification after
+  // a refresh, so re-check on load and whenever the tab regains focus (people verify in their inbox tab, then come back).
+  const [emailVerified, setEmailVerified] = useState(Boolean(user?.emailVerified));
+  const [verifyNotice, setVerifyNotice] = useState('');
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  useEffect(() => {
+    if (emailVerified) return undefined;
+    const check = () => auth.currentUser?.reload().then(() => {
+      if (auth.currentUser?.emailVerified) { setEmailVerified(true); setVerifyNotice(''); }
+    }).catch(() => {});
+    check();
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [emailVerified]);
+
+  const handleSendVerification = async () => {
+    setVerifyBusy(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setVerifyNotice('Link sent. Check your inbox and spam folder, then come back here.');
+    } catch (error) {
+      setVerifyNotice(error.code === 'auth/too-many-requests' ? 'A link was sent recently. Wait a few minutes before asking again.' : 'Could not send the link. Please try again.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
   const bookmarksInputRef = useRef(null);
   const [dataBusy, setDataBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -484,7 +511,20 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
                   ))}
                   <div className="grid grid-cols-1 gap-1 border-t border-hairline px-6 py-3 sm:grid-cols-[10rem_1fr] sm:items-center sm:gap-4">
                     <dt className="text-sm font-semibold text-slate">Email</dt>
-                    <dd className="min-w-0 break-all text-base-content">{user?.email}</dd>
+                    <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="break-all text-base-content">{user?.email}</span>
+                      {emailVerified ? (
+                        <span className="rounded-full border border-success/50 px-2 py-0.5 text-xs font-semibold text-success">Verified</span>
+                      ) : (
+                        <>
+                          <span className="rounded-full border border-warning/50 px-2 py-0.5 text-xs font-semibold text-warning">Not verified</span>
+                          <button type="button" className="text-sm font-semibold text-link hover:underline disabled:opacity-60" onClick={handleSendVerification} disabled={verifyBusy}>
+                            {verifyBusy ? 'Sending…' : 'Send link'}
+                          </button>
+                        </>
+                      )}
+                      {verifyNotice && <span role="status" className="w-full text-xs text-steel">{verifyNotice}</span>}
+                    </dd>
                   </div>
                 </dl>
               </form>

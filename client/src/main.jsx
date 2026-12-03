@@ -11,6 +11,7 @@ const ProfilePage = lazy(() => import('./ProfilePage.jsx'));
 const PublicBoardPage = lazy(() => import('./PublicBoardPage.jsx'));
 const BoardInvitePage = lazy(() => import('./BoardInvitePage.jsx'));
 const PrivacyPage = lazy(() => import('./PrivacyPage.jsx'));
+const AuthActionPage = lazy(() => import('./AuthActionPage.jsx'));
 import LoadingSpinner from './components/LoadingSpinner.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -25,6 +26,7 @@ const routeByPath = {
   '/profile': 'profile',
   '/public': 'public',
   '/privacy': 'privacy',
+  '/auth/action': 'authAction',
   '/invite': 'invite',
 };
 
@@ -46,6 +48,7 @@ const getPathForPage = (page, inviteToken = null) => {
     profile: '/profile',
     public: '/public',
     privacy: '/privacy',
+    authAction: '/auth/action',
     invite: '/invite',
   };
   const path = paths[page] || '/';
@@ -181,6 +184,9 @@ function App() {
         <ToastContainer />
       </>
     );
+  }
+  if (page === 'authAction') {
+    return <AuthActionPage isSignedIn={Boolean(user)} onContinue={(next) => navigate(next, { replace: true })} />;
   }
   if (page === 'privacy') {
     return <PrivacyPage onBack={() => goBack('landing')} />;
