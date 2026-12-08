@@ -139,6 +139,7 @@ export default function LinkCard({
   userEmail = null,
   className = "w-80 max-w-full",
   sharedWith = 0,
+  linkDrag = null,
 }) {
   const [draggedLinkIndex, setDraggedLinkIndex] = useState(null);
   const [view, setView] = useState(readView);
@@ -157,7 +158,19 @@ export default function LinkCard({
     try { localStorage.setItem(VIEW_KEY, next); } catch { /* storage blocked: choice lasts this visit */ }
   };
 
-  const dragProps = (index) => canDrag ? {
+  // The dashboard can take over link dragging so a link can be moved onto another board.
+  const dragProps = (index) => canDrag && linkDrag ? {
+    draggable: true,
+    "data-link-id": links[index]?._id,
+    onDragStart: (event) => {
+      event.stopPropagation(); // don't also start dragging the board around it
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", links[index]?.url || "");
+      linkDrag.onStart(links[index]);
+    },
+    onDragOver: (event) => linkDrag.onOver(event, index),
+    onDragEnd: linkDrag.onEnd,
+  } : canDrag ? {
     draggable: true,
     onDragStart: (event) => {
       setDraggedLinkIndex(index);
@@ -177,6 +190,8 @@ export default function LinkCard({
     onDragEnd: () => setDraggedLinkIndex(null),
   } : {};
 
+  const isDragging = (index) => (linkDrag ? Boolean(linkDrag.draggingId) && linkDrag.draggingId === links[index]?._id : draggedLinkIndex === index);
+
   const moveLink = (from, to) => {
     const reordered = [...links];
     const [moved] = reordered.splice(from, 1);
@@ -195,7 +210,7 @@ export default function LinkCard({
   const title = (link) => link.title || link.siteTitle || getDomain(link.url);
 
   const compactRow = ({ link, index }) => (
-    <li key={link._id || index} {...dragProps(index)} className={`draggable-link border-t border-hairline ${draggedLinkIndex === index ? "dragging" : ""}`}>
+    <li key={link._id || index} {...dragProps(index)} className={`draggable-link border-t border-hairline ${isDragging(index) ? "dragging" : ""}`}>
       <a href={link.url} target="_blank" rel="noopener noreferrer" className="flex min-h-9 items-center gap-2.5 px-5 py-1.5 no-underline transition-colors hover:bg-surface">
         <Favicon link={link} />
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-base-content">{title(link)}</span>
@@ -205,7 +220,7 @@ export default function LinkCard({
   );
 
   const listRow = ({ link, index }) => (
-    <li key={link._id || index} {...dragProps(index)} className={`draggable-link flex items-center gap-3 border-b border-hairline py-2 last:border-b-0 ${draggedLinkIndex === index ? "dragging" : ""}`}>
+    <li key={link._id || index} {...dragProps(index)} className={`draggable-link flex items-center gap-3 border-b border-hairline py-2 last:border-b-0 ${isDragging(index) ? "dragging" : ""}`}>
       <a href={link.url} target="_blank" rel="noopener noreferrer" className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 no-underline">
         <Favicon link={link} size={20} />
         <span className="min-w-0 flex-1">
@@ -222,7 +237,7 @@ export default function LinkCard({
   );
 
   const gridCard = ({ link, index }) => (
-    <li key={link._id || index} {...dragProps(index)} className={`draggable-link card-hover flex flex-col overflow-hidden rounded-xl border border-hairline bg-card ${draggedLinkIndex === index ? "dragging" : ""}`}>
+    <li key={link._id || index} {...dragProps(index)} className={`draggable-link card-hover flex flex-col overflow-hidden rounded-xl border border-hairline bg-card ${isDragging(index) ? "dragging" : ""}`}>
       <a href={link.url} target="_blank" rel="noopener noreferrer" className="flex flex-1 flex-col no-underline">
         <div className="aspect-[1.91/1] overflow-hidden border-b border-hairline bg-base-200">
           <PreviewImage link={link} />

@@ -8,6 +8,7 @@ import { apiFetch, auth, createProfileFromGoogle, getUserProfile, hasPassword } 
 import NicknameDialog from "./components/NicknameDialog.jsx";
 import { cacheShowDomains } from "./utils/linkPreview";
 import { readCachedBoards, writeCachedBoards } from "./utils/boardsCache";
+import { MAX_LINKS_PER_BOARD } from "./utils/bookmarks";
 import { BOARD_TEMPLATES } from "./data/boardTemplates";
 import { fetchLinkPreview, getSiteName, normalizeUrl } from "./utils/linkPreview";
 import { suggestBoard } from "./utils/categories";
@@ -60,6 +61,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   const [draggedBoardId, setDraggedBoardId] = useState(null);
   const lastBoardSwap = useRef(0);
   const finishedDragId = useRef(null);
+  const [draggedLink, setDraggedLink] = useState(null);
   const boardRects = useRef(new Map());
   const [selectedBoardId, setSelectedBoardId] = useState(null);
   const [editingBoardTitle, setEditingBoardTitle] = useState(false);
@@ -190,30 +192,98 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     saveBoardOrder(boards);
   };
 
-  // A board that changes column is remounted, so its dragend can be lost; the first mouse move after the drag finishes it.
+  // Link drag and drop across boards: the link moves live between boards while hovering, and is saved once on drop.
+  const handleLinkDragStart = (link, board) => {
+    finishedDragId.current = null;
+    setDraggedLink({ id: link._id, fromBoardId: board._id, startIds: (board.links || []).map((item) => item._id).join() });
+  };
+
+  // toIndex undefined = drop at the end of the board (hovering the board, not a link).
+  const handleLinkDragOver = (e, toBoardId, toIndex) => {
+    if (!draggedLink) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (Date.now() - lastBoardSwap.current < 120) return;
+    const from = boards.find((board) => board.links?.some((link) => link._id === draggedLink.id));
+    const target = boards.find((board) => board._id === toBoardId);
+    if (!from || !target) return;
+    if (from === target && toIndex === undefined) return;
+    if (from !== target && (target.links?.length || 0) >= MAX_LINKS_PER_BOARD) return;
+    const fromIndex = from.links.findIndex((link) => link._id === draggedLink.id);
+    if (from === target && fromIndex === toIndex) return;
+    lastBoardSwap.current = Date.now();
+    const moved = from.links[fromIndex];
+    setBoards((current) => current.map((board) => {
+      let links = board.links || [];
+      if (board._id === from._id) links = links.filter((link) => link._id !== moved._id);
+      if (board._id === toBoardId) {
+        links = [...links];
+        links.splice(toIndex === undefined ? links.length : toIndex, 0, moved);
+      }
+      return links === board.links ? board : { ...board, links };
+    }));
+  };
+
+  const finishLinkDrag = async (e) => {
+    e?.preventDefault?.();
+    if (!draggedLink || finishedDragId.current === draggedLink.id) return; // drop and dragend both land here
+    finishedDragId.current = draggedLink.id;
+    setDraggedLink(null);
+    const target = boards.find((board) => board.links?.some((link) => link._id === draggedLink.id));
+    if (!target) return;
+    const ids = target.links.map((link) => link._id);
+    const sameBoard = target._id === draggedLink.fromBoardId;
+    if (sameBoard && ids.join() === draggedLink.startIds) return; // dropped where it started
+    try {
+      const response = await apiFetch(sameBoard
+        ? `/api/boards/${target._id}/links/order`
+        : `/api/boards/${draggedLink.fromBoardId}/links/${draggedLink.id}/move`, {
+        method: sameBoard ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sameBoard ? { ids } : { toBoardId: target._id, ids }),
+      });
+      if (!response.ok) throw new Error(await readError(response, 'Could not move the link. Please try again.'));
+    } catch (error) {
+      console.error('Error moving link:', error);
+      window.showToast?.(error.message || 'Could not move the link. Please try again.', 'error');
+      fetchBoards(); // put every board back to what the server has
+    }
+  };
+
+  const finishDrag = (e) => {
+    finishBoardDrag(e);
+    finishLinkDrag(e);
+  };
+
+  // A board or link that changes column/board is remounted, so its dragend can be lost; the first mouse move after the drag finishes it.
   useEffect(() => {
-    if (!draggedBoardId) return undefined;
-    window.addEventListener('mousemove', finishBoardDrag, { once: true });
-    return () => window.removeEventListener('mousemove', finishBoardDrag);
+    if (!draggedBoardId && !draggedLink) return undefined;
+    window.addEventListener('mousemove', finishDrag, { once: true });
+    return () => window.removeEventListener('mousemove', finishDrag);
   });
 
-  // FLIP: boards that moved during a drag glide from their old spot instead of jumping.
+  // FLIP: boards and links that moved during a drag glide from their old spot instead of jumping.
+  // Links are measured against their board, so a link inside a moving board isn't animated twice.
   useLayoutEffect(() => {
     const previous = boardRects.current;
     const next = new Map();
-    const animate = draggedBoardId && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.querySelectorAll('[data-board-id]').forEach((el) => {
+    const animate = (draggedBoardId || draggedLink) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.querySelectorAll('[data-board-id], [data-link-id]').forEach((el) => {
       const rect = el.getBoundingClientRect();
-      const position = { x: rect.left + window.scrollX, y: rect.top + window.scrollY };
-      next.set(el.dataset.boardId, position);
-      const old = previous.get(el.dataset.boardId);
+      const board = el.dataset.linkId ? el.closest('[data-board-id]') : null;
+      const origin = board ? board.getBoundingClientRect() : { left: -window.scrollX, top: -window.scrollY };
+      const key = el.dataset.linkId ? `l:${el.dataset.linkId}:${board?.dataset.boardId}` : `b:${el.dataset.boardId}`;
+      const position = { x: rect.left - origin.left, y: rect.top - origin.top };
+      next.set(key, position);
+      const old = previous.get(key);
       if (!animate || !old) return;
       const dx = old.x - position.x;
       const dy = old.y - position.y;
       if (dx || dy) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
     });
     boardRects.current = next;
-  }, [boards, draggedBoardId]);
+  }, [boards, draggedBoardId, draggedLink]);
 
   const saveBoardOrder = async (newBoards) => {
     // Save only the order, and only for owned boards that moved; sending the whole board rewrote every link.
@@ -733,8 +803,8 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
           <div
             className="mx-auto w-full px-4 pb-12 pt-8 sm:px-10"
             style={{ maxWidth: `calc(${boardAreaWidth(8)} + 5rem)` }}
-            onDragOver={draggedBoardId ? (e) => e.preventDefault() : undefined}
-            onDrop={finishBoardDrag}
+            onDragOver={draggedBoardId || draggedLink ? (e) => e.preventDefault() : undefined}
+            onDrop={finishDrag}
           >
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <h1 className="whitespace-nowrap text-3xl font-extrabold tracking-[-0.03em] text-base-content sm:text-4xl">Your boards</h1>
@@ -795,7 +865,10 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
                 data-board-id={board._id}
                 draggable={!isFiltering && board.isOwner === true}
                 onDragStart={!isFiltering && board.isOwner === true ? (e) => handleBoardDragStart(e, board) : undefined}
-                onDragOver={!isFiltering && board.isOwner === true ? (e) => handleBoardDragOver(e, idx) : undefined}
+                onDragOver={isFiltering ? undefined : (e) => {
+                  if (draggedLink) handleLinkDragOver(e, board._id);
+                  else if (board.isOwner === true) handleBoardDragOver(e, idx);
+                }}
                 onDragEnd={finishBoardDrag}
                 className={`draggable-board relative ${draggedBoardId && draggedBoardId === board._id ? 'dragging' : ''}`}
               >
@@ -821,6 +894,13 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
                   isReadOnly={false}
                   className="w-full"
                   sharedWith={board.members?.length || 0}
+                  // Pending undo-deletes hide links the server still has, so a save would be refused: no dragging then.
+                  linkDrag={pendingDeletes.length ? null : {
+                    draggingId: draggedLink?.id,
+                    onStart: (link) => handleLinkDragStart(link, board),
+                    onOver: (e, linkIdx) => handleLinkDragOver(e, board._id, linkIdx),
+                    onEnd: finishLinkDrag,
+                  }}
                 />
               </div>
             ))}

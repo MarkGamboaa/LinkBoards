@@ -445,6 +445,37 @@ app.put('/api/boards/:id/links/order', async (request, reply) => {
   return { success: true };
 });
 
+// Moves a link to another board; ids is the target board's new order, including the moved link.
+app.post('/api/boards/:id/links/:linkId/move', async (request, reply) => {
+  const { toBoardId, ids } = request.body || {};
+  if (typeof toBoardId !== 'string' || !Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+    return reply.code(400).send({ error: 'Send the move as { toBoardId, ids: [...] }' });
+  }
+  const [from, to] = await Promise.all([
+    findEditableBoard(request.params.id, request.user.uid),
+    findEditableBoard(toBoardId, request.user.uid),
+  ]);
+  if (!from || !to) return reply.code(404).send({ error: 'Board not found' });
+  if (from.id === to.id) return reply.code(400).send({ error: 'Use the reorder endpoint within one board' });
+
+  const { linkId } = request.params;
+  const result = await prisma.$transaction(async (tx) => {
+    const link = await tx.link.findFirst({ where: { id: linkId, boardId: from.id }, select: { id: true } });
+    if (!link) return 'changed';
+    const current = await tx.link.findMany({ where: { boardId: to.id }, select: { id: true } });
+    if (current.length >= MAX_LINKS_PER_BOARD) return 'full';
+    const expected = new Set([...current.map((item) => item.id), linkId]);
+    // Same guard as reorder: a collaborator changed the target since it was loaded.
+    if (ids.length !== expected.size || new Set(ids).size !== ids.length || ids.some((id) => !expected.has(id))) return 'changed';
+    await tx.link.update({ where: { id: linkId }, data: { boardId: to.id } });
+    await Promise.all(ids.map((id, position) => tx.link.update({ where: { id }, data: { position } })));
+    return 'ok';
+  });
+  if (result === 'full') return reply.code(400).send({ error: `A board can have at most ${MAX_LINKS_PER_BOARD} links` });
+  if (result === 'changed') return reply.code(409).send({ error: 'This board changed while you were moving the link. Refresh and try again.' });
+  return { success: true };
+});
+
 app.delete('/api/boards/:id', async (request, reply) => {
   const result = await prisma.board.deleteMany({
     where: { id: request.params.id, ownerUid: request.user.uid },
