@@ -297,6 +297,13 @@ dialog::backdrop {
 /* The library sizes each column at 100% / full column count and skips empty ones, so a filtered list
    keeps normal-width cards. Gutters come from column padding against a -16px margin, which keeps
    every column the same width whether the row is full or not. */
+/* Max board columns per viewport; mirrors the wide breakpoints in utils/masonry.js. */
+:root { --board-cols: 4; }
+@media (min-width: 2101px) { :root { --board-cols: 5; } }
+@media (min-width: 2501px) { :root { --board-cols: 6; } }
+@media (min-width: 2901px) { :root { --board-cols: 7; } }
+@media (min-width: 3301px) { :root { --board-cols: 8; } }
+
 .board-grid {
   display: flex;
   justify-content: center;

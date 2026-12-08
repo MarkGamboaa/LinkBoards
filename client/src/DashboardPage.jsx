@@ -695,7 +695,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
           </div>
         </header>
         <main className="flex-1">
-          <div className="mx-auto w-full px-4 pb-12 pt-8 sm:px-10" style={{ maxWidth: `calc(${boardAreaWidth(4)} + 5rem)` }}>
+          <div className="mx-auto w-full px-4 pb-12 pt-8 sm:px-10" style={{ maxWidth: `calc(${boardAreaWidth(8)} + 5rem)` }}>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <h1 className="whitespace-nowrap text-3xl font-extrabold tracking-[-0.03em] text-base-content sm:text-4xl">Your boards</h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -734,7 +734,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
               <button type="button" className="font-semibold text-link underline-offset-2 hover:underline" onClick={onProfile}>import your browser bookmarks</button>.
             </p>
           )}
-          <Masonry breakpointCols={masonryColumns(4)}className="board-grid mb-4" columnClassName="board-grid-column">
+          <Masonry breakpointCols={masonryColumns(8)} className="board-grid mb-4" columnClassName="board-grid-column">
             {showPlaceholders && [4, 3, 5, 2].map((rows, index) => (
               <div key={`placeholder-${index}`} aria-hidden="true" className="sheet animate-pulse">
                 <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
