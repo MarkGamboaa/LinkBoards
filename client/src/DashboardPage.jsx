@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import BrandLogo from "./BrandLogo";
 import Masonry from "react-masonry-css";
 import { boardAreaWidth, masonryColumns } from "./utils/masonry";
@@ -57,7 +57,10 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   // Deleted links wait here for UNDO_DELAY_MS before the server delete runs, so Undo restores the same link.
   const [pendingDeletes, setPendingDeletes] = useState([]);
   const deleteTimers = useRef(new Map());
-  const [draggedBoardIndex, setDraggedBoardIndex] = useState(null);
+  const [draggedBoardId, setDraggedBoardId] = useState(null);
+  const lastBoardSwap = useRef(0);
+  const finishedDragId = useRef(null);
+  const boardRects = useRef(new Map());
   const [selectedBoardId, setSelectedBoardId] = useState(null);
   const [editingBoardTitle, setEditingBoardTitle] = useState(false);
   const [boardTitleDraft, setBoardTitleDraft] = useState('');
@@ -157,30 +160,62 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     }
   };
 
-  // Board drag and drop handlers
-  const handleBoardDragStart = (e, index) => {
-    setDraggedBoardIndex(index);
+  // Board drag and drop: boards reorder live while hovering, and the order is saved once on drop.
+  const handleBoardDragStart = (e, board) => {
+    setDraggedBoardId(board._id);
+    finishedDragId.current = null;
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/html', e.target.outerHTML);
+    e.dataTransfer.setData('text/plain', board._id); // Firefox will not start a drag without data
   };
 
-  const handleBoardDragOver = (e) => {
+  const handleBoardDragOver = (e, targetIndex) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    // Wait out the previous glide, or a taller board would swap back and forth under the cursor.
+    if (!draggedBoardId || Date.now() - lastBoardSwap.current < 220) return;
+    const from = boards.findIndex((board) => board._id === draggedBoardId);
+    if (from === -1 || from === targetIndex) return;
+    lastBoardSwap.current = Date.now();
+    const next = [...boards];
+    const [moved] = next.splice(from, 1);
+    next.splice(targetIndex, 0, moved);
+    setBoards(next);
   };
 
-  const handleBoardDrop = (e, dropIndex) => {
-    e.preventDefault();
-    if (draggedBoardIndex !== null && draggedBoardIndex !== dropIndex) moveBoard(draggedBoardIndex, dropIndex);
-    setDraggedBoardIndex(null);
+  const finishBoardDrag = (e) => {
+    e?.preventDefault?.();
+    if (!draggedBoardId || finishedDragId.current === draggedBoardId) return; // drop and dragend both land here
+    finishedDragId.current = draggedBoardId;
+    setDraggedBoardId(null);
+    saveBoardOrder(boards);
   };
 
-  const moveBoard = async (from, to) => {
-    const newBoards = [...boards];
-    const [moved] = newBoards.splice(from, 1);
-    newBoards.splice(to, 0, moved);
-    setBoards(newBoards);
+  // A board that changes column is remounted, so its dragend can be lost; the first mouse move after the drag finishes it.
+  useEffect(() => {
+    if (!draggedBoardId) return undefined;
+    window.addEventListener('mousemove', finishBoardDrag, { once: true });
+    return () => window.removeEventListener('mousemove', finishBoardDrag);
+  });
 
+  // FLIP: boards that moved during a drag glide from their old spot instead of jumping.
+  useLayoutEffect(() => {
+    const previous = boardRects.current;
+    const next = new Map();
+    const animate = draggedBoardId && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.querySelectorAll('[data-board-id]').forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      const position = { x: rect.left + window.scrollX, y: rect.top + window.scrollY };
+      next.set(el.dataset.boardId, position);
+      const old = previous.get(el.dataset.boardId);
+      if (!animate || !old) return;
+      const dx = old.x - position.x;
+      const dy = old.y - position.y;
+      if (dx || dy) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    });
+    boardRects.current = next;
+  }, [boards, draggedBoardId]);
+
+  const saveBoardOrder = async (newBoards) => {
     // Save only the order, and only for owned boards that moved; sending the whole board rewrote every link.
     try {
       const responses = await Promise.all(newBoards
@@ -695,7 +730,12 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
           </div>
         </header>
         <main className="flex-1">
-          <div className="mx-auto w-full px-4 pb-12 pt-8 sm:px-10" style={{ maxWidth: `calc(${boardAreaWidth(8)} + 5rem)` }}>
+          <div
+            className="mx-auto w-full px-4 pb-12 pt-8 sm:px-10"
+            style={{ maxWidth: `calc(${boardAreaWidth(8)} + 5rem)` }}
+            onDragOver={draggedBoardId ? (e) => e.preventDefault() : undefined}
+            onDrop={finishBoardDrag}
+          >
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <h1 className="whitespace-nowrap text-3xl font-extrabold tracking-[-0.03em] text-base-content sm:text-4xl">Your boards</h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -752,12 +792,12 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
             {visibleBoards.map(({ board, index: idx }) => (
               <div
                 key={board._id || idx}
+                data-board-id={board._id}
                 draggable={!isFiltering && board.isOwner === true}
-                onDragStart={!isFiltering && board.isOwner === true ? (e) => handleBoardDragStart(e, idx) : undefined}
-                onDragOver={!isFiltering && board.isOwner === true ? handleBoardDragOver : undefined}
-                onDrop={!isFiltering && board.isOwner === true ? (e) => handleBoardDrop(e, idx) : undefined}
-                onDragEnd={() => setDraggedBoardIndex(null)}
-                className={`draggable-board relative ${draggedBoardIndex === idx ? 'dragging' : ''}`}
+                onDragStart={!isFiltering && board.isOwner === true ? (e) => handleBoardDragStart(e, board) : undefined}
+                onDragOver={!isFiltering && board.isOwner === true ? (e) => handleBoardDragOver(e, idx) : undefined}
+                onDragEnd={finishBoardDrag}
+                className={`draggable-board relative ${draggedBoardId && draggedBoardId === board._id ? 'dragging' : ''}`}
               >
                 <LinkCard
                   category={board.title}
