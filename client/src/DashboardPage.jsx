@@ -6,6 +6,7 @@ import LinkCard, { Favicon } from "./LinkCard";
 import Modal from "./components/Modal.jsx";
 import { apiFetch, auth, createProfileFromGoogle, getUserProfile, hasPassword } from "./firebase";
 import NicknameDialog from "./components/NicknameDialog.jsx";
+import TutorialDialog from "./components/TutorialDialog.jsx";
 import { cacheShowDomains } from "./utils/linkPreview";
 import { readCachedBoards, writeCachedBoards } from "./utils/boardsCache";
 import { MAX_LINKS_PER_BOARD } from "./utils/bookmarks";
@@ -15,6 +16,9 @@ import { suggestBoard } from "./utils/categories";
 import { matchBoard } from "./utils/search";
 
 const UNDO_DELAY_MS = 6000;
+
+// Per account, so a new account on a shared browser still gets the tour once.
+const tutorialKey = (uid) => `linkboard:tutorial-seen:${uid}`;
 
 // New boards go after the user's own boards and before shared ones, matching the order the API returns.
 const withOwnBoard = (boards, board) => {
@@ -62,6 +66,9 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   const lastBoardSwap = useRef(0);
   const finishedDragId = useRef(null);
   const [draggedLink, setDraggedLink] = useState(null);
+  const [showTutorial, setShowTutorial] = useState(() => {
+    try { return localStorage.getItem(tutorialKey(initialUser?.uid)) !== '1'; } catch { return false; } // storage blocked: don't show it every visit
+  });
   const boardRects = useRef(new Map());
   const [selectedBoardId, setSelectedBoardId] = useState(null);
   const [editingBoardTitle, setEditingBoardTitle] = useState(false);
@@ -814,6 +821,12 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
                   Clear search
                 </button>
               )}
+              <button type="button" className="btn btn-ghost font-semibold text-slate hover:bg-surface" onClick={() => setShowTutorial(true)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                  <circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" />
+                </svg>
+                Tour
+              </button>
               <button
                 type="button"
                 className="btn btn-primary shrink-0 font-bold"
@@ -1143,6 +1156,13 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
         )}
         {userProfile && !userProfile.nickname?.trim() && !nicknameLater && (
           <NicknameDialog profile={userProfile} onSaved={setUserProfile} onClose={() => setNicknameLater(true)} />
+        )}
+        {/* Waits for the profile and nickname prompt, so two dialogs never stack on a first sign-in. */}
+        {showTutorial && !userProfileLoading && !(userProfile && !userProfile.nickname?.trim() && !nicknameLater) && (
+          <TutorialDialog onClose={() => {
+            try { localStorage.setItem(tutorialKey(initialUser?.uid), '1'); } catch { /* storage blocked: it shows again next visit */ }
+            setShowTutorial(false);
+          }} />
         )}
         {addLinkModal.open && (
           <Modal
