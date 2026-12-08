@@ -65,6 +65,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   const [draggedBoardId, setDraggedBoardId] = useState(null);
   const lastBoardSwap = useRef(0);
   const finishedDragId = useRef(null);
+  const dragSnapshot = useRef(null); // boards as they were when a drag started, restored if it's cancelled
   const [draggedLink, setDraggedLink] = useState(null);
   const [showTutorial, setShowTutorial] = useState(() => {
     try { return localStorage.getItem(tutorialKey(initialUser?.uid)) !== '1'; } catch { return false; } // storage blocked: don't show it every visit
@@ -173,6 +174,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
   const handleBoardDragStart = (e, board) => {
     setDraggedBoardId(board._id);
     finishedDragId.current = null;
+    dragSnapshot.current = boards;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', board._id); // Firefox will not start a drag without data
   };
@@ -191,17 +193,10 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     setBoards(next);
   };
 
-  const finishBoardDrag = (e) => {
-    e?.preventDefault?.();
-    if (!draggedBoardId || finishedDragId.current === draggedBoardId) return; // drop and dragend both land here
-    finishedDragId.current = draggedBoardId;
-    setDraggedBoardId(null);
-    saveBoardOrder(boards);
-  };
-
   // Link drag and drop across boards: the link moves live between boards while hovering, and is saved once on drop.
   const handleLinkDragStart = (link, board) => {
     finishedDragId.current = null;
+    dragSnapshot.current = boards;
     setDraggedLink({ id: link._id, fromBoardId: board._id, startIds: (board.links || []).map((item) => item._id).join() });
   };
 
@@ -232,11 +227,24 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     }));
   };
 
-  const finishLinkDrag = async (e) => {
+  // Only a drop saves. A drag that ends any other way (Esc, released outside the board area) puts the boards back.
+  const endDrag = (e, save) => {
     e?.preventDefault?.();
-    if (!draggedLink || finishedDragId.current === draggedLink.id) return; // drop and dragend both land here
-    finishedDragId.current = draggedLink.id;
+    const id = draggedBoardId || draggedLink?.id;
+    if (!id || finishedDragId.current === id) return; // drop and dragend both land here
+    finishedDragId.current = id;
+    const before = dragSnapshot.current;
+    const link = draggedLink;
+    setDraggedBoardId(null);
     setDraggedLink(null);
+    if (!save) setBoards(before);
+    else if (link) saveLinkMove(link);
+    else saveBoardOrder(boards, before);
+  };
+  const dropDrag = (e) => endDrag(e, true);
+  const cancelDrag = (e) => endDrag(e, false);
+
+  const saveLinkMove = async (draggedLink) => {
     const target = boards.find((board) => board.links?.some((link) => link._id === draggedLink.id));
     if (!target) return;
     const ids = target.links.map((link) => link._id);
@@ -258,16 +266,12 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     }
   };
 
-  const finishDrag = (e) => {
-    finishBoardDrag(e);
-    finishLinkDrag(e);
-  };
-
-  // A board or link that changes column/board is remounted, so its dragend can be lost; the first mouse move after the drag finishes it.
+  // A board or link that changes column/board is remounted, so its dragend can be lost; the first mouse move after a drag
+  // that wasn't dropped cancels it.
   useEffect(() => {
     if (!draggedBoardId && !draggedLink) return undefined;
-    window.addEventListener('mousemove', finishDrag, { once: true });
-    return () => window.removeEventListener('mousemove', finishDrag);
+    window.addEventListener('mousemove', cancelDrag, { once: true });
+    return () => window.removeEventListener('mousemove', cancelDrag);
   });
 
   // FLIP: boards and links that moved during a drag glide from their old spot instead of jumping.
@@ -292,22 +296,68 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
     boardRects.current = next;
   }, [boards, draggedBoardId, draggedLink]);
 
-  const saveBoardOrder = async (newBoards) => {
-    // Save only the order, and only for owned boards that moved; sending the whole board rewrote every link.
+  // Saves the order of the user's own boards in one request; `before` is put back if it fails.
+  const saveBoardOrder = async (newBoards, before) => {
+    const ownIds = (list) => list.filter((board) => board.isOwner).map((board) => board._id);
+    const ids = ownIds(newBoards);
+    if (ids.join() === ownIds(before).join()) return; // dropped where it started
     try {
-      const responses = await Promise.all(newBoards
-        .map((board, index) => ({ board, index }))
-        .filter(({ board, index }) => board.isOwner && board.order !== index)
-        .map(({ board, index }) => apiFetch(`/api/boards/${board._id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ order: index }),
-        })));
-      if (responses.some((response) => !response.ok)) throw new Error('Could not save the new board order.');
-      setBoards((current) => current.map((board, index) => board.isOwner ? { ...board, order: index } : board));
+      const response = await apiFetch('/api/boards/order', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (!response.ok) throw Object.assign(new Error(await readError(response, 'Could not save the new board order. Please try again.')), { status: response.status });
+      setBoards((current) => current.map((board) => (board.isOwner ? { ...board, order: ids.indexOf(board._id) } : board)));
     } catch (error) {
       console.error('Error updating board order:', error);
-      window.showToast?.('Could not save the new board order. Please try again.', 'error');
+      window.showToast?.(error.message || 'Could not save the new board order. Please try again.', 'error');
+      if (error.status === 409) fetchBoards(); // boards were added or deleted elsewhere: load the real list
+      else setBoards(before);
+    }
+  };
+
+  // Keyboard and touch alternative to dragging: move a board one place earlier (-1) or later (+1) among the user's own.
+  const moveBoardBy = (boardId, delta) => {
+    const from = boards.findIndex((board) => board._id === boardId);
+    const to = from + delta;
+    if (from === -1 || to < 0 || to >= boards.length || !boards[to].isOwner) return;
+    const next = [...boards];
+    [next[from], next[to]] = [next[to], next[from]];
+    setBoards(next);
+    saveBoardOrder(next, boards);
+  };
+
+  // Keyboard and touch alternative to dragging a link onto another board: moves it to the end of that board.
+  const moveLinkToBoard = async (fromBoardId, linkId, toBoardId) => {
+    const before = boards;
+    const from = boards.find((board) => board._id === fromBoardId);
+    const target = boards.find((board) => board._id === toBoardId);
+    const link = from?.links?.find((item) => item._id === linkId);
+    if (!link || !target || from === target) return;
+    if ((target.links?.length || 0) >= MAX_LINKS_PER_BOARD) {
+      window.showToast?.(`“${target.title}” already has ${MAX_LINKS_PER_BOARD} links.`, 'error');
+      return;
+    }
+    const targetLinks = [...(target.links || []), link];
+    setBoards((current) => current.map((board) => {
+      if (board._id === fromBoardId) return { ...board, links: board.links.filter((item) => item._id !== linkId) };
+      if (board._id === toBoardId) return { ...board, links: targetLinks };
+      return board;
+    }));
+    try {
+      const response = await apiFetch(`/api/boards/${fromBoardId}/links/${linkId}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toBoardId, ids: targetLinks.map((item) => item._id) }),
+      });
+      if (!response.ok) throw Object.assign(new Error(await readError(response, 'Could not move the link. Please try again.')), { status: response.status });
+      window.showToast?.(`Moved “${link.title}” to ${target.title}.`, 'success');
+    } catch (error) {
+      console.error('Error moving link:', error);
+      window.showToast?.(error.message || 'Could not move the link. Please try again.', 'error');
+      if (error.status === 409) fetchBoards();
+      else setBoards(before);
     }
   };
 
@@ -811,7 +861,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
             className="mx-auto w-full px-4 pb-12 pt-8 sm:px-10"
             style={{ maxWidth: `calc(${boardAreaWidth(8)} + 5rem)` }}
             onDragOver={draggedBoardId || draggedLink ? (e) => e.preventDefault() : undefined}
-            onDrop={finishDrag}
+            onDrop={dropDrag}
           >
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <h1 className="whitespace-nowrap text-3xl font-extrabold tracking-[-0.03em] text-base-content sm:text-4xl">Your boards</h1>
@@ -882,7 +932,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
                   if (draggedLink) handleLinkDragOver(e, board._id);
                   else if (board.isOwner === true) handleBoardDragOver(e, idx);
                 }}
-                onDragEnd={finishBoardDrag}
+                onDragEnd={cancelDrag}
                 className={`draggable-board relative ${draggedBoardId && draggedBoardId === board._id ? 'dragging' : ''}`}
               >
                 <LinkCard
@@ -912,7 +962,7 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
                     draggingId: draggedLink?.id,
                     onStart: (link) => handleLinkDragStart(link, board),
                     onOver: (e, linkIdx) => handleLinkDragOver(e, board._id, linkIdx),
-                    onEnd: finishLinkDrag,
+                    onEnd: cancelDrag,
                   }}
                 />
               </div>
@@ -965,6 +1015,25 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
               <div className="flex shrink-0 items-center gap-1">
                 {selectedBoard.isOwner && !editingBoardTitle && (
                   <>
+                    {/* Keyboard and touch alternative to dragging boards on the dashboard. */}
+                    {[
+                      { delta: -1, label: 'Move board earlier', path: 'M15 6l-6 6 6 6' },
+                      { delta: 1, label: 'Move board later', path: 'M9 6l6 6-6 6' },
+                    ].map(({ delta, label, path }) => (
+                      <button
+                        key={delta}
+                        type="button"
+                        className="btn btn-ghost btn-square btn-sm text-charcoal"
+                        onClick={() => moveBoardBy(selectedBoard._id, delta)}
+                        disabled={!boards[selectedBoardIndex + delta]?.isOwner}
+                        aria-label={label}
+                        title={label}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
+                          <path d={path} />
+                        </svg>
+                      </button>
+                    ))}
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
@@ -1027,6 +1096,9 @@ export default function DashboardPage({ user: initialUser, boardsRequest = null,
               onEditLink={(linkIdx) => handleEditLink(selectedBoardIndex, linkIdx)}
               onDeleteLink={(linkIdx) => handleDeleteLink(selectedBoardIndex, linkIdx)}
               onReorderLinks={pendingDeletes.some((entry) => entry.boardId === selectedBoard._id) ? undefined : (newLinks) => handleReorderLinks(selectedBoardIndex, newLinks)}
+              // Pending undo-deletes hide links the server still has, so a move would be refused: offer it after they finish.
+              onMoveLink={pendingDeletes.length ? null : (linkIdx, toBoardId) => moveLinkToBoard(selectedBoard._id, selectedBoard.links[linkIdx]._id, toBoardId)}
+              moveTargets={boards.filter((board) => board._id !== selectedBoard._id).map((board) => ({ id: board._id, title: board.title }))}
               isAddingLink={addingLinkLoading && addLinkModal.boardIdx === selectedBoardIndex}
             />
             {(() => {

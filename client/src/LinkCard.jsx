@@ -73,10 +73,23 @@ function Tags({ tags }) {
 
 const iconButton = "flex h-8 w-8 items-center justify-center rounded-md text-steel transition-colors hover:bg-base-200 hover:text-base-content disabled:cursor-not-allowed disabled:opacity-50";
 
-function LinkActions({ link, onEdit, onDelete }) {
+function LinkActions({ link, onEdit, onDelete, onMove, moveTargets = [] }) {
   const name = link.title || link.siteTitle || "link";
   return (
     <div className="flex shrink-0 items-center">
+      {onMove && moveTargets.length > 0 && (
+        // Native select: works by keyboard and opens the phone's own picker, where dragging doesn't work.
+        <select
+          className="select select-ghost select-xs w-24 text-xs text-slate"
+          aria-label={`Move ${name} to another board`}
+          title="Move to another board"
+          value=""
+          onChange={(event) => event.target.value && onMove(event.target.value)}
+        >
+          <option value="">Move to…</option>
+          {moveTargets.map((board) => <option key={board.id} value={board.id}>{board.title}</option>)}
+        </select>
+      )}
       {onEdit && (
         <button type="button" onClick={onEdit} className={iconButton} aria-label={`Edit ${name}`} title="Edit link">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
@@ -140,6 +153,8 @@ export default function LinkCard({
   className = "w-80 max-w-full",
   sharedWith = 0,
   linkDrag = null,
+  onMoveLink = null,
+  moveTargets = [],
 }) {
   const [draggedLinkIndex, setDraggedLinkIndex] = useState(null);
   const [view, setView] = useState(readView);
@@ -204,6 +219,8 @@ export default function LinkCard({
       link={link}
       onEdit={onEditLink ? () => onEditLink(index) : null}
       onDelete={onDeleteLink ? () => onDeleteLink(index) : null}
+      onMove={onMoveLink ? (boardId) => onMoveLink(index, boardId) : null}
+      moveTargets={moveTargets}
     />
   ) : null);
 
