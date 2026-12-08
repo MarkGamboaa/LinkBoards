@@ -134,6 +134,7 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
     { label: 'At least 1 uppercase letter', met: /[A-Z]/.test(newPassword) },
     { label: 'At least 1 special character', met: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(newPassword) },
   ];
+  const sameAsCurrent = newPassword.length > 0 && newPassword === currentPassword;
   const passwordsMatch = confirmPassword.length > 0 && newPassword === confirmPassword;
   const passwordsDoNotMatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
 
@@ -334,7 +335,7 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
       return;
     }
 
-    if (newPassword !== confirmPassword) {
+    if (newPassword !== confirmPassword || sameAsCurrent) {
       return;
     }
 
@@ -747,8 +748,11 @@ export default function ProfilePage({ user, onBack, onLogout, onUserUpdate }) {
                     ))}
                   </ul>
                 )}
+                {sameAsCurrent && (
+                  <p className="mt-1 text-xs text-error" role="status" aria-live="polite">New password must be different from your current password.</p>
+                )}
               </div>
-              
+
               <div>
                 <label className="label" htmlFor="confirm-password">
                   <span className="label-text text-sm sm:text-base">Confirm New Password</span>
