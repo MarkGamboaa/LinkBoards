@@ -104,7 +104,7 @@ export default function PublicBoardPage({ onLogin, onSignup, onBackToDashboard, 
             {isLoggedIn ? 'Back to dashboard' : 'Back'}
           </button>
           {publicBoards.length > 0 && (
-            <h1 className="text-center text-2xl font-bold tracking-[-0.01em] text-charcoal sm:text-3xl">Discover Public Link Boards</h1>
+            <h1 className="text-center text-2xl font-bold tracking-[-0.01em] text-charcoal sm:text-3xl">Discover Public LinkBoards</h1>
           )}
         </div>
         <main className="flex-1 flex flex-col items-center justify-start px-2 sm:px-6">
@@ -171,13 +171,6 @@ export default function PublicBoardPage({ onLogin, onSignup, onBackToDashboard, 
                   ))}
                 </Masonry>
                 </div>
-                
-                {/* Call to Action */}
-                {!isLoggedIn && (
-                  <div className="mt-auto self-center text-center">
-                    <button className="btn btn-primary" onClick={onSignup}>Create Your Board</button>
-                  </div>
-                )}
               </>
             )}
           </div>
